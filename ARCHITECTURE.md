@@ -257,7 +257,7 @@ Not tested: a full hand-over to the Claude add-in, because its pane asks for a l
 
 | Tested on 31 December 2026 | Result |
 |---|---|
-| Rules, memory, activity, keys, tasks, without AI | 189 of 189 |
+| Rules, memory, activity, keys, tasks, without AI | 190 of 190 |
 | Practice window with real mouse and keyboard | 25 of 25 |
 | Requests sorted right | 28 of 28 |
 | "Open Outlook and find mails from ..." in the open classic Outlook, with a made-up name | 0.8 s |
