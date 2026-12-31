@@ -1,0 +1,11 @@
+build/
+dist/
+bin/
+obj/
+.vs/
+.claude/
+*.user
+
+# Downloaded parts, see BUILDING.md
+tools/*
+!tools/*.ps1
