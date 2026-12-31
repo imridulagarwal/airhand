@@ -184,6 +184,8 @@ sealed class Hands(InputWatch watch)
 {
     /// After a key or click, and after a mere move of the mouse.
     const int Quiet = 3000, Still = 1200;
+    /// Longer while they read or type in one of our own windows. But a window that is only left open holds nothing up.
+    const int Own = 6000;
 
     public event Action<bool>? Waiting;
 
@@ -200,7 +202,9 @@ sealed class Hands(InputWatch watch)
     bool Fresh(long time, int ms) => time > since && Environment.TickCount64 - time < ms;
     public bool Busy => held || Working;
     /// They use the computer for something else.
-    public bool Working => Talking || Native.IsOurs(Native.GetForegroundWindow()) || Fresh(watch.LastActed, Quiet) || Fresh(watch.LastMoved, Still);
+    public bool Working => InUse(Native.IsOurs(Native.GetForegroundWindow()), Environment.TickCount64 - Native.IdleMs());
+    /// Keys and clicks in our own windows aren't in the watch, so the last input of any kind counts there.
+    internal bool InUse(bool ours, long last) => Talking || (ours ? Fresh(last, Own) : Fresh(watch.LastActed, Quiet) || Fresh(watch.LastMoved, Still));
 
     /// For work without mouse and keyboard, which only stops for the Pause button.
     public async Task HeldAsync(CancellationToken stop)

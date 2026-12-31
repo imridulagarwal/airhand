@@ -101,6 +101,7 @@ static partial class SelfTest
 
         using var watch = new InputWatch { IsDown = _ => false };
         var hands = new Hands(watch);
+        Check("Own window left open: a task waits only a moment", hands.InUse(true, Environment.TickCount64 - 1000) && !hands.InUse(true, Environment.TickCount64 - 7000) && !hands.InUse(false, Environment.TickCount64));
         hands.Hold(true);
         var held = hands.HeldAsync(CancellationToken.None);
         await Task.Delay(400);

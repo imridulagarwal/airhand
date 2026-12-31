@@ -691,6 +691,8 @@ sealed class Main : IDisposable
         }
         if (plan.Kind is "question" or "screen" or "step")
         {
+            // A question about the world needs neither the screen nor its turn.
+            if (plan.Kind == "question" && Brain.Knowledge(j.Text)) return await brain.AnswerAsync(j.Text, stop);
             if (Native.GetForegroundWindow() == j.Window) desktop.Point(j.Window); else await desktop.UseAsync(j.Window, stop);
             return plan.Kind == "question" ? await brain.AnswerAsync(j.Text, stop) : await brain.DoAsync(j.Text, stop);
         }
