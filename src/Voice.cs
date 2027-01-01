@@ -13,7 +13,11 @@ sealed partial class Voice : IDisposable
 {
     const int Rate = 16000;
     /// Longer than anybody holds a key for one request.
-    static readonly TimeSpan Longest = TimeSpan.FromSeconds(60);
+    static readonly TimeSpan Longest = TimeSpan.FromSeconds(120);
+    /// Writing down text for an app, not a request to us. It changes what the recogniser expects.
+    public bool Writing { get; set; }
+    /// The sound starts with the wake phrase, so the name is expected too.
+    public bool Calling { get; set; }
 
     readonly HttpClient http = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(30) };
     readonly SemaphoreSlim starting = new(1, 1);
@@ -103,6 +107,14 @@ sealed partial class Voice : IDisposable
     {
         if (recorder?.SoFar() is not { Length: >= 3200 } sound) return (0, false);
         return (Math.Clamp(Loudness(sound.AsSpan(sound.Length - 3200)) * 18, 0, 1), SpokenUntil(sound, Quiet, 1.8) > 0);
+    }
+
+    /// Whether anything was said, and for how many milliseconds it has been quiet since.
+    public (bool Spoke, int Quiet, int All) Pause()
+    {
+        if (recorder?.SoFar() is not { Length: > 0 } sound) return (false, 0, 0);
+        int until = SpokenUntil(sound, Quiet, 1.8);
+        return (until > 0, (sound.Length - until) / (Rate * 2 / 1000), sound.Length / (Rate * 2 / 1000));
     }
 
     /// Times and causes, for finding faults. Never the words or the sound.
@@ -229,7 +241,8 @@ sealed partial class Voice : IDisposable
             { new StringContent(Math.Clamp((int)(seconds * 50) + 128, 512, 1500).ToString()), "audio_ctx" },
         };
         // It reads this as what was said before, and spells names the same way.
-        if (Expect() is { Length: > 0 } names) form.Add(new StringContent($"A request to a computer. Names: {names}."), "prompt");
+        var names = string.Join(", ", new[] { Calling ? Product.Name : "", Expect() }.Where(x => x.Length > 0));
+        if (names.Length > 0) form.Add(new StringContent(Writing ? $"Hello, this is a message with full sentences. It is about {names}." : $"A request to a computer. Names: {names}."), "prompt");
         using var answer = await http.PostAsync($"http://127.0.0.1:{port}/inference", form, stop);
         if (!answer.IsSuccessStatusCode) throw new StepFailed("Speech recognition didn't work. Try again.");
         var text = Noise().Replace(await answer.Content.ReadAsStringAsync(stop), " ");

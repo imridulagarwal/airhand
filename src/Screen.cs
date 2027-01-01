@@ -36,6 +36,9 @@ static class Screen
     {
         var bounds = Native.MonitorOf(window).Bounds;
         using var full = Copy(bounds);
+        // Private apps are painted over before anybody sees the picture.
+        using (var hidden = Private.Seen(bounds))
+            if (hidden is not null) { using var g = Graphics.FromImage(full); hidden.Translate(-bounds.X, -bounds.Y); g.FillRegion(Brushes.Black, hidden); }
         double scale = Math.Min(1, (double)longSide / Math.Max(bounds.Width, bounds.Height));
         using var small = Resize(full, (int)Math.Round(bounds.Width * scale), (int)Math.Round(bounds.Height * scale), InterpolationMode.HighQualityBilinear);
         using var ms = new MemoryStream();

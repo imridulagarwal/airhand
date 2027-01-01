@@ -15,13 +15,13 @@ Airhand works in your own apps, makes your Excel, Word and PowerPoint files, and
 
 <p align="center"><img src="docs/images/listening.png" width="560" alt="The Airhand bar while it listens, with the recognised words"></p>
 
-Hold a key and talk. Your words appear on the bar. Let go, and it starts. You can go on working while it does.
+Hold a key and talk. Your words appear on the bar. Let go, and it starts. You can go on working while it does. It remembers what you asked, so "why did you click that?" and "do it again" work.
 
 > Independent project, not made or endorsed by OpenAI, Anthropic or Microsoft. The windows in these pictures show made-up requests and names.
 
 ## Install
 
-One file: **[Airhand-Setup-1.0.0.exe](https://github.com/imridulagarwal/airhand/releases/latest)** (368 MB, Windows 10 or 11, 64-bit, no admin rights).
+One file: **[Airhand-Setup-1.1.0.exe](https://github.com/imridulagarwal/airhand/releases/latest)** (368 MB, Windows 10 or 11, 64-bit, no admin rights).
 
 At the first start you choose who does the thinking: an open-source AI on your computer, or ChatGPT. The download of the AI starts only after that.
 
@@ -40,11 +40,17 @@ The setup isn't signed yet, so Windows may warn you or block it. The [setup guid
 | "Write a one-page memo about the new travel policy", "make 5 slides about our new branch" | A Word or PowerPoint file |
 | "Write an email to Priya that the meeting moves to Monday" | A draft in Outlook. You press Send |
 | "Find Nadia's mails about the site visit" | Searches the classic Outlook you have open |
-| "Search YouTube for guitar lessons", "click the export button" | Works in the window in front of you, browser included |
+| "Open YouTube and play the … video", "click the export button" | Works in the window in front of you, browser included |
 | "Where is the print button?" | Draws a circle around it |
 | "What does EBITDA mean?" | A short answer |
 | "Scroll down", "new tab", "open Excel", "mute" | Happens at once, without any AI |
 | "Remember that budgets are always in lakh" | Used in later tasks |
+| "What did I ask you first, and what did you do?", "do it again", "no, the other one" | Answers from its own record, or goes on from your last request |
+| Hold right Alt and talk | Types your words where the cursor is, without "um", in any app |
+| Select text, then "make this shorter", "more formal", "translate this into Hindi" | Shows the new text. You press Replace, Copy or Keep mine |
+| "When I say start my day, open Outlook, Teams and my tracker" | From then on, "start my day" does all three |
+| "Remind me at 4 to call Priya", "every Monday at 9 open my tracker" | A card on the screen, or the task itself, while the computer is on |
+| "Show me how to sort this table" | Points at each button and waits until you have clicked it |
 
 <img src="docs/images/excel-model.png" alt="Profit and loss, balance sheet, cash flow and chart that Airhand built in Excel">
 
@@ -54,9 +60,13 @@ The setup isn't signed yet, so Windows may warn you or block it. The [setup guid
 
 <img src="docs/images/tasks.png" width="330" alt="Task list with a finished, a running and three waiting tasks">
 
-**You stay in charge.** If you use the mouse or keyboard while a task needs them, it waits until you stop. **Esc twice** stops it. It asks before it sends, buys, deletes or submits something, and it never types passwords.
+**You stay in charge.** If you use the mouse or keyboard while a task needs them, it waits until you stop. **Esc twice** stops it. Before a request with several parts it shows the steps. Before it sends, buys, deletes or submits something, it always asks. Press the button, or hold the key and say "okay". It never types passwords.
 
-<img src="docs/images/asks-first.png" width="560" alt="Airhand asks before it clicks Send">
+<img src="docs/images/preview.png" width="560" alt="Airhand lists two steps and waits for an okay">
+
+**Private apps.** List your bank, or any app or page, in the settings. Airhand doesn't look at it, read it or touch it, and it is painted over in pictures. Password managers are always on that list.
+
+**It says when it isn't sure.** If a click changed nothing, the task is marked "Not sure" instead of "Worked". If the button you named isn't there, it asks before it clicks something else.
 
 ## How it's different
 
@@ -136,13 +146,35 @@ Airhand has no browser of its own and needs no extension. It uses the window you
 
 It knows Chrome, Edge, Firefox, Brave and Opera. A full task was tested in Edge, the others not yet. It asks before it presses something like Buy, Post or Delete, and it doesn't fill in passwords.
 
+## Hands-free, if you want it
+
+Switch on "Listen for Hey Airhand" in the settings and say it instead of holding a key. It is off at first.
+
+Until it hears the phrase, nothing you say is turned into text, saved or sent. Windows' own speech recognition waits for these words only. The last 8 seconds of sound are kept in memory and overwritten. The microphone stays on for this, so it uses a little more battery. It doesn't listen while the computer is locked.
+
+## Use it from Claude Code or Codex
+
+Other AI tools on your computer can give Airhand tasks over [MCP](https://modelcontextprotocol.io). Switch it on in the settings, then run the line shown there once, for example:
+
+```powershell
+claude mcp add airhand -- "$env:LOCALAPPDATA\Programs\Airhand\Airhand.exe" --mcp
+```
+
+Airhand asks you before each of these tasks. The other tool gets the answer to its task, never your history.
+
 ## The activity page
 
 Click the chart sign on the bar. Everything here stays on your computer, and you can switch it off or delete it.
 
+### Conversation
+
+Your requests, the answers and every step, for 30 days. Search them, go on typing, or do one again with a click.
+
+<img src="docs/images/conversation.png" width="640" alt="Conversation page with requests on the right and answers on the left">
+
 ### What was done
 
-Every request, whether it worked, who did it and how long it took. Click one to see each step. The coloured line shows where the time went: **model** (reading, thinking, writing), **tools** (looking, clicking, building files), **speech** and **waiting** (for you, or in line).
+Every request, whether it worked, failed or wasn't sure, who did it and how long it took. Click one to see each step. The coloured line shows where the time went: **model** (reading, thinking, writing), **tools** (looking, clicking, building files), **speech** and **waiting** (for you, or in line).
 
 <img src="docs/images/activity-done.png" width="640" alt="List of requests with coloured time lines, one opened to show its steps">
 
@@ -157,11 +189,17 @@ Is it the AI that's slow, or the app it works in? This page tells you.
 
 <img src="docs/images/activity-performance.png" width="640" alt="Performance page with success rate, time split, requests each day and a table of models">
 
+### Routines and reminders
+
+Make, change, run and delete them here, or by voice.
+
+<img src="docs/images/routines.png" width="640" alt="Page with a routine called Start my day and two reminders">
+
 ### Memory
 
-What you told it, names it listens for, and what it noticed. "When I say Outlook I mean my open inbox" is enough to teach it. Delete any entry with a click. Only your own requests get in, never text from a web page or an email.
+What you told it, what you often do, names it listens for, and what it noticed. Something counts as a habit after three times on at least two days. The habits stay when the requests themselves are deleted after 30 days. "When I say Outlook I mean my open inbox" is enough to teach it. Delete any entry with a click. Only your own requests get in, never text from a web page or an email.
 
-<img src="docs/images/memory.png" width="640" alt="Memory page with notes, names and last requests">
+<img src="docs/images/memory.png" width="640" alt="Memory page with habits, notes and names">
 
 ## Make it yours
 
@@ -173,10 +211,13 @@ Three themes, your own keys, and a bar that hides itself until you need it.
 
 | What | Where it goes |
 |---|---|
-| Your voice | Stays on your computer, not saved |
-| Requests, history, memory, settings | Stay on your computer. ChatGPT or an add-in gets a request, and notes that fit, only if it does that task |
+| Your voice | Stays on your computer, not saved. With the wake phrase on, nothing before the phrase becomes text |
+| Dictated text | Goes into your app. Airhand keeps only the number of words |
+| Requests, answers and steps | On your computer for 30 days, then deleted. Card numbers are left out, and requests with a password aren't kept |
+| Memory, habits, routines, settings | Stay on your computer. ChatGPT or an add-in gets a request, and notes that fit, only if it does that task |
 | Pictures of the screen | Not saved. Sent to OpenAI only for tasks that you give to ChatGPT |
 | Looking for models, and downloading them | Asks huggingface.co for the list and the files |
+| Looking for a newer version | Once a day, asks GitHub for the number of the newest version. Nothing about you is sent, nothing installs by itself, and you can switch it off |
 | Usage statistics | None. Airhand has no server |
 
 ## Good to know
@@ -186,7 +227,8 @@ Three themes, your own keys, and a bar that hides itself until you need it.
 - It can't control windows that run as administrator, permission prompts or the lock screen.
 - The local model can't change an open Word or PowerPoint file. It offers ChatGPT or the add-in for that.
 - Files need Microsoft Excel, Word or PowerPoint on the computer. Mail needs the classic Outlook.
-- Voice works in English and Hindi. The app itself is in English.
+- Voice works in English and Hindi. The app itself is in English. The wake phrase needs the English speech recognition of Windows, and was tested with computer voices so far.
+- Reminders and timed tasks only work while the computer is on. Missed reminders come later.
 - Made and tested on one laptop so far. Not tested: several screens, computers with 8 GB of memory, a hand-over to the Claude add-in from start to end.
 
 Something doesn't work? [Open an issue](https://github.com/imridulagarwal/airhand/issues). Leave out private details from your screen.

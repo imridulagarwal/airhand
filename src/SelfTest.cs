@@ -293,6 +293,7 @@ static partial class SelfTest
             await DownloadsAsync();
             await MemoryAsync();
             await RulesAsync();
+            await MoreAsync();
             ActivityOffline();
             RecipesOffline();
             BriefOffline();
@@ -465,7 +466,7 @@ static partial class SelfTest
             {
                 var clock = Stopwatch.StartNew();
                 string said;
-                try { desktop.Follow(); said = (await brain.SortAsync(one, Native.ProcessName(desktop.Window), "", person)).Kind == "question" ? await brain.AnswerAsync(one, person) : await brain.DoAsync(one, person); }
+                try { desktop.Follow(); said = (await brain.SortAsync(one, Native.ProcessName(desktop.Window), "", person)).Kind == "question" ? await brain.AnswerAsync(one, person) : (await brain.DoAsync(one, person)).Text; }
                 catch (OperationCanceledException) when (!person.IsCancellationRequested) { said = "(the person said no)"; }
                 Log.AppendLine($"  » {one}\n  « {said}\n      {clock.Elapsed.TotalSeconds:0.0} s, window: {Native.Title(h == IntPtr.Zero ? desktop.Window : h)}");
             }

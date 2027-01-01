@@ -5,10 +5,10 @@ using System.Windows.Media;
 
 namespace Airhand;
 
-/// Three pages in one window: what was done, how fast it was, and what the app remembers.
-sealed class ActivityWindow(Memory memory, Settings settings)
+/// The pages of one window: the conversation, what was done, how fast it was, routines and reminders, and what the app remembers.
+sealed partial class ActivityWindow(Memory memory, Settings settings, Plans plans, Action<string> run)
 {
-    static readonly (string Label, string Value)[] Tabs = [("What was done", "done"), ("Performance", "speed"), ("Memory", "memory")];
+    static readonly (string Label, string Value)[] Tabs = [("Conversation", "talk"), ("What was done", "done"), ("Performance", "speed"), ("Routines and reminders", "plans"), ("Memory", "memory")];
     static readonly (string Kind, string Label, SolidColorBrush Colour)[] Kinds = [("model", "Model", Look.One), ("tool", "Tools", Look.Two), ("speech", "Speech", Look.Three), ("wait", "Waiting", Look.Rest)];
 
     Window? window;
@@ -25,10 +25,11 @@ sealed class ActivityWindow(Memory memory, Settings settings)
         if (window is null)
         {
             window = Look.Window($"{Product.Name} – Activity", 880, 760, Page(which));
-            Action again = () => window?.Dispatcher.BeginInvoke(() => { if (window?.IsVisible == true && !(tab == "memory" && body.IsKeyboardFocusWithin)) Fill(); });
+            Action again = () => window?.Dispatcher.BeginInvoke(() => { if (window?.IsVisible == true && !(tab is "memory" or "plans" && body.IsKeyboardFocusWithin)) Fill(); });
             Activity.Changed += again;
             memory.Changed += again;
-            window.Closed += (_, _) => { Activity.Changed -= again; memory.Changed -= again; window = null; };
+            plans.Changed += again;
+            window.Closed += (_, _) => { Activity.Changed -= again; memory.Changed -= again; plans.Changed -= again; window = null; };
         }
         else window.Content = Page(which);
         Look.Front(window);
@@ -57,8 +58,10 @@ sealed class ActivityWindow(Memory memory, Settings settings)
 
     void Fill()
     {
+        if (tab == "talk") { Talk(); return; }
+        talk = null;
         var page = new StackPanel { Margin = new(22, 0, 18, 22) };
-        switch (tab) { case "speed": Speed(page); break; case "memory": Remember(page); break; default: Done(page); break; }
+        switch (tab) { case "plans": Planned(page); break; case "speed": Speed(page); break; case "memory": Remember(page); break; default: Done(page); break; }
         body.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = page, Focusable = false };
     }
 
@@ -137,7 +140,7 @@ sealed class ActivityWindow(Memory memory, Settings settings)
     void Done(StackPanel page)
     {
         var all = All;
-        var row = Look.Choice([("All", "all"), ("Worked", "Done"), ("Failed", "Failed"), ("Stopped", "Cancelled")], show, v => { show = v; Fill(); });
+        var row = Look.Choice([("All", "all"), ("Worked", "Done"), ("Not sure", "Unsure"), ("Failed", "Failed"), ("Stopped", "Cancelled")], show, v => { show = v; Fill(); });
         page.Children.Add(row);
         var some = all.Where(e => show == "all" || e.State == show).Take(150).ToList();
         if (some.Count == 0) { Say(page, settings.KeepLog || Sample is not null ? all.Count == 0 ? "Nothing yet. Everything you ask for from now on is listed here." : "Nothing of this kind." : "Keeping a history is off. Turn it on in the settings under “History”.").Margin = new(0, 8, 0, 0); return; }
@@ -149,13 +152,13 @@ sealed class ActivityWindow(Memory memory, Settings settings)
             time.Margin = new(14, 0, 0, 0);
             var top = new DockPanel();
             DockPanel.SetDock(time, Dock.Right);
-            var dot = Dot(e.State switch { "Done" => Look.Green, "Failed" => Look.Red, _ => Look.Quiet });
+            var dot = Dot(e.State switch { "Done" => Look.Green, "Unsure" => Look.Amber, "Failed" => Look.Red, _ => Look.Quiet });
             dot.VerticalAlignment = VerticalAlignment.Top;
             dot.Margin = new(0, 6, 9, 0);
             top.Children.Add(time);
             top.Children.Add(dot);
             top.Children.Add(name);
-            var state = e.State switch { "Done" => "Worked", "Failed" => "Failed", _ => "Stopped" };
+            var state = e.State switch { "Done" => "Worked", "Unsure" => "Not sure", "Failed" => "Failed", _ => "Stopped" };
             var under = Look.Words($"{state}  ·  {Day(e.When)} {e.When:HH:mm}  ·  {Who(e)}{(e.App.Length > 0 ? "  ·  in " + Apps.Called(e.App) : "")}", 12.5, Look.Quiet);
             under.Margin = new(18, 2, 0, 0);
             var strip = Strip(e.Of, 5);
@@ -215,9 +218,9 @@ sealed class ActivityWindow(Memory memory, Settings settings)
             c.Margin = new(0, 0, 8, 0);
             tiles.Children.Add(c);
         }
-        int over = f.Done + f.Failed;
+        int over = f.Done + f.Failed + f.Unsure;
         double work = f.Time["model"] + f.Time["tool"];
-        Tile("Requests", f.Tasks.ToString("N0"), $"{f.Done} worked, {f.Failed} failed");
+        Tile("Requests", f.Tasks.ToString("N0"), $"{f.Done} worked, {f.Failed} failed{(f.Unsure > 0 ? $", {f.Unsure} not sure" : "")}");
         Tile("Worked", over == 0 ? "–" : $"{(double)f.Done / over:0%}", "without the ones you stopped");
         Tile("Usual time", f.Done == 0 ? "–" : Time(f.Median), "half were faster, without waiting");
         Tile("Model's share", work <= 0 ? "–" : $"{f.Time["model"] / work:0%}", "of model and tools");
@@ -247,31 +250,31 @@ sealed class ActivityWindow(Memory memory, Settings settings)
     static UIElement Columns(List<DayLine> days)
     {
         const double High = 110;
-        int most = Math.Max(1, days.Max(d => d.Done + d.Failed + d.Stopped));
+        int most = Math.Max(1, days.Max(d => d.Done + d.Failed + d.Stopped + d.Unsure));
         var g = new Grid();
         for (int i = 0; i < days.Count; i++)
         {
             var d = days[i];
             g.ColumnDefinitions.Add(new());
             var column = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Width = 22 };
-            (int N, SolidColorBrush Colour)[] parts = [(d.Stopped, Look.Rest), (d.Failed, Look.Red), (d.Done, Look.Green)];
+            (int N, SolidColorBrush Colour)[] parts = [(d.Stopped, Look.Rest), (d.Failed, Look.Red), (d.Unsure, Look.Amber), (d.Done, Look.Green)];
             bool top = true;
             foreach (var (n, colour) in parts.Where(p => p.N > 0))
             {
                 column.Children.Add(new Border { Background = colour, Height = Math.Max(3, High * n / most - 2), Margin = new(0, 0, 0, 2), CornerRadius = top ? new(4, 4, 0, 0) : new(0) });
                 top = false;
             }
-            int all = d.Done + d.Failed + d.Stopped;
+            int all = d.Done + d.Failed + d.Stopped + d.Unsure;
             var number = Look.Words(all.ToString(), 12);
             number.HorizontalAlignment = HorizontalAlignment.Center;
             var day = Look.Words(d.Day.ToString("d MMM"), 11.5, Look.Quiet);
             day.HorizontalAlignment = HorizontalAlignment.Center;
-            var slot = new StackPanel { Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Bottom, ToolTip = $"{d.Day:d MMMM}: {d.Done} worked, {d.Failed} failed, {d.Stopped} stopped", Children = { number, column, day } };
+            var slot = new StackPanel { Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Bottom, ToolTip = $"{d.Day:d MMMM}: {d.Done} worked, {d.Unsure} not sure, {d.Failed} failed, {d.Stopped} stopped", Children = { number, column, day } };
             Grid.SetColumn(slot, i);
             g.Children.Add(slot);
         }
         var legend = new WrapPanel { Margin = new(0, 10, 0, 0) };
-        foreach (var (label, colour) in new[] { ("Worked", Look.Green), ("Failed", Look.Red), ("Stopped by you", Look.Rest) }) legend.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 0, 22, 0), Children = { Dot(colour), Look.Words(label, 13, Look.Quiet) } });
+        foreach (var (label, colour) in new[] { ("Worked", Look.Green), ("Not sure", Look.Amber), ("Failed", Look.Red), ("Stopped by you", Look.Rest) }) legend.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 0, 22, 0), Children = { Dot(colour), Look.Words(label, 13, Look.Quiet) } });
         return new StackPanel { Children = { g, legend } };
     }
 
@@ -286,7 +289,7 @@ sealed class ActivityWindow(Memory memory, Settings settings)
             b.Click += (_, _) => { set(b.IsChecked == true); settings.Save(); memory.Learns = settings.Learn; };
             page.Children.Add(b);
         }
-        Switch("Learn names, apps and my last requests from every use", settings.Learn, v => settings.Learn = v);
+        Switch("Remember my requests for 30 days, and learn names, apps and habits from them", settings.Learn, v => settings.Learn = v);
         Switch("Also give fitting notes to ChatGPT or an add-in when it does the task", settings.ShareNotes, v => settings.ShareNotes = v);
 
         Say(page, "Something new to remember, or names separated by commas:", 0).Margin = new(0, 6, 0, 0);
@@ -313,6 +316,27 @@ sealed class ActivityWindow(Memory memory, Settings settings)
         said.Tag = "said";
         said.Margin = new(0, 4, 0, 0);
         page.Children.Add(said);
+
+        if (memory.Often.Take(12).ToList() is { Count: > 0 } habits)
+        {
+            Title(page, "What you often do");
+            Say(page, "Counted from your requests. Something gets on this list after three times on at least two days, and it stays when the requests themselves are gone.");
+            foreach (var h in habits)
+            {
+                var line = new DockPanel();
+                var gone = Look.Button("✕", Brushes.Transparent, () => { memory.Remove(h); Fill(); }, 12, "Forget this habit");
+                DockPanel.SetDock(gone, Dock.Right);
+                line.Children.Add(gone);
+                if (h.Kind == "pair")
+                {
+                    var make = Look.Button("Make it a routine", Look.Raised, () => { plans.Put(new Routine { Name = h.What, Steps = [h.What, h.Then!] }); tab = "plans"; if (window is not null) window.Content = Page("plans"); }, 13);
+                    DockPanel.SetDock(make, Dock.Right);
+                    line.Children.Add(make);
+                }
+                line.Children.Add(new StackPanel { Children = { Look.Words(Habits.Say(h), 14), Look.Words($"{h.Times} times, last {Day(h.Last).ToLowerInvariant()}", 12.5, Look.Quiet) } });
+                page.Children.Add(Card(line));
+            }
+        }
 
         void Group(string title, IEnumerable<Memo> memos, Func<Memo, string> text)
         {
@@ -345,15 +369,24 @@ sealed class ActivityWindow(Memory memory, Settings settings)
             page.Children.Add(names);
         }
         Group("Noticed by myself", all.Where(m => m.Learned && m.Kind != "name"), m => m.Process is null ? m.Text : $"“{m.Term}” opens {Apps.Called(m.Process)}");
-        if (memory.Earlier.Count > 0)
+        if (memory.History.All is { Count: > 0 } asked)
         {
-            Title(page, "Your last requests");
-            Say(page, "So that “that file” or “do it again” makes sense. They are never given to ChatGPT or an add-in.");
-            page.Children.Add(Card(Table(["Request", "When", "End"], memory.Earlier.Reverse().Take(8).Select(p => new[] { p.Request.Length > 90 ? p.Request[..88] + "…" : p.Request, $"{Day(p.When)} {p.When:HH:mm}", p.End }))));
+            Title(page, "Your requests");
+            Say(page, $"{asked.Count:N0} request{(asked.Count == 1 ? "" : "s")} since {Day(asked[0].When).ToLowerInvariant()}, with the answers and steps. Older ones than 30 days are deleted. They stay on this computer. ChatGPT only ever gets back what it did itself.");
+            var requests = new WrapPanel();
+            var read = Look.Button("Read them", Look.Raised, () => { if (window is not null) window.Content = Page("talk"); else { tab = "talk"; Fill(); } }, 13);
+            read.Margin = new(0);
+            requests.Children.Add(read);
+            requests.Children.Add(Look.Button("Delete the requests", Look.Raised, () =>
+            {
+                if (MessageBox.Show(window!, "Delete all requests and answers? Notes, names and habits stay. This can't be undone.", Product.Name, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes) memory.ClearRequests();
+                Fill();
+            }, 13));
+            page.Children.Add(requests);
         }
         var clear = Look.Button("Forget everything", Look.Red, () =>
         {
-            if (MessageBox.Show(window!, "Forget all notes, names and earlier requests? This can't be undone.", Product.Name, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            if (MessageBox.Show(window!, "Forget all notes, names, habits and earlier requests? This can't be undone.", Product.Name, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             memory.Clear();
             Fill();
         }, 13);

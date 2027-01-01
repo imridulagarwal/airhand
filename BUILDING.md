@@ -37,7 +37,8 @@ The program has tests of its own, each with the name of a file for the results:
 | Switch | Tests |
 |---|---|
 | `--voicetest <file>` | Rules, keys, tasks, memory and activity, without AI. Needs a microphone |
-| `--braintest <file>` | How well the local model sorts requests |
+| `--braintest <file>` | How well the local model sorts requests. With `- recall` at the end: its memory |
+| `--waketest <file> a.wav b.wav` | Whether the wake phrase is heard in recordings. Names that start with `no` must not match |
 | `--tasktest <file> "one;wait;two"` | Requests from start to end. Files are saved beside the results |
 | `--barshot <folder>` | Draws the windows with made-up data, for the pictures in the README |
 

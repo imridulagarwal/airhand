@@ -62,9 +62,13 @@ sealed class Desktop(Dispatcher ui, Overlay overlay, Func<string, CancellationTo
     /// Whether the request allows closing windows. Set for each request.
     public bool MayClose { get; set; } = true;
 
+    /// Shows each step and lets the person do it. Null when the app does it.
+    public Coach? Coach { get; set; }
+
     public async Task<View> LookAsync(int longSide = Screen.LongSide)
     {
         var window = Follow();
+        Private.Check(window);
         using var time = Track.Start("tool", "look", Native.ProcessName(window));
         Hands?.Looked();
         // At the same time, because reading a big window can take longer than the picture.
@@ -74,6 +78,9 @@ sealed class Desktop(Dispatcher ui, Overlay overlay, Func<string, CancellationTo
         time.Note = $"{view.Map.All.Count()} controls";
         return view;
     }
+
+    /// The name of the button that the person said, if they said one.
+    public string? Meant { get; set; }
 
     /// Runs steps until one can't. Returns what happened, for the model.
     public async Task<string> RunAsync(List<Step> steps, View view, CancellationToken stop)
@@ -86,7 +93,7 @@ sealed class Desktop(Dispatcher ui, Overlay overlay, Func<string, CancellationTo
             var s = steps[i];
             try
             {
-                if (Hands is not null && !s.Draws && s.Action != "wait" && await Hands.WaitAsync(stop))
+                if (Hands is not null && Coach is null && !s.Draws && s.Action != "wait" && await Hands.WaitAsync(stop))
                 {
                     await BringAsync(Window);
                     log.Add($"{Interrupted} meanwhile, so {(i == 0 ? "nothing ran" : $"the steps from number {i + 1} on didn't happen")}. The screen may have changed. Decide again.");
@@ -129,12 +136,24 @@ sealed class Desktop(Dispatcher ui, Overlay overlay, Func<string, CancellationTo
         bool keys = s.Action is "type" or "key";
         var landing = at is Point q && !keys ? Native.GetAncestor(Native.WindowFromPoint(new() { X = q.X, Y = q.Y }), 2) : Window;
         if (landing == IntPtr.Zero) landing = Window;
+        if (s.Action != "open") Private.Check(landing);
         if (at is not null && Native.IsOurs(landing)) throw new StepFailed($"That place is covered by the {Product.Name} bar.");
-        if (!MayClose && (s.Action is "click" or "double_click" && named is not null && Controls.Closes(named.Name) || s.Action == "key" && s.Text!.ToLowerInvariant().Replace(" ", "") is "alt+f4" or "ctrl+w" or "ctrl+f4"))
+        if (!MayClose && (s.Action is "click" or "double_click" && named is not null && Controls.Closes(named.Name) || s.Action == "key" && Safety.Plain(s.Text!) is "alt+f4" or "ctrl+w" or "ctrl+f4"))
             throw new StepFailed("That would close a window, and you didn't ask for that.");
         var target = new Target(Native.ProcessName(landing), Native.Title(landing), named?.Name, keys ? await Controls.FocusedAsync() : null);
 
         if (Safety.Refuse(s, target) is { } no) throw new StepFailed(no);
+        // A model always picks something, also when the thing that was asked for isn't there.
+        if (Meant is { } meant && s.Action is "click" or "double_click" or "right_click" && named is { Name.Length: > 0 } && !Brain.Fits(meant!, named.Name))
+        {
+            if (at is Point there2) await ui.InvokeAsync(() => overlay.PointAsync(there2, false)).Task.Unwrap();
+            using (Track.Start("wait", "Your answer")) if (!await approve($"I can't see “{meant}” here. Should I click “{named.Name}” instead?", stop)) throw new OperationCanceledException("declined");
+            if (Native.IsOurs(Native.GetForegroundWindow())) { Native.SetForegroundWindow(Window); await Task.Delay(120, stop); }
+            MustBeInFront();
+            if (control is not null) at = await PlaceOf(control);
+        }
+        if (s.Action == "type" && target.Focus?.CantType == true) throw new StepFailed($"A {target.Focus.Role} has the keyboard, not a field, so there was nowhere to type.");
+        if (Coach is not null && s.Action != "open" && await Coach.ShowAsync(s, control is not null ? control.Box : at is Point spot ? new Rectangle(spot.X - 24, spot.Y - 24, 48, 48) : null, named?.Name, stop) is { } shown) return shown;
         if (Safety.Ask(s, target) is { } question)
         {
             if (at is Point show) await ui.InvokeAsync(() => overlay.PointAsync(show, false)).Task.Unwrap();
@@ -168,7 +187,7 @@ sealed class Desktop(Dispatcher ui, Overlay overlay, Func<string, CancellationTo
             case "type":
                 var begun = Environment.TickCount64;
                 await Input.TypeAsync(s.Text!, Native.GetForegroundWindow(), stop, Hands is null ? null : () => Hands.ActedSince(begun));
-                return "Typed.";
+                return $"Typed “{(s.Text!.Length > 60 ? s.Text[..58] + "…" : s.Text).ReplaceLineEndings(" ")}”.";
             case "key":
                 stop.ThrowIfCancellationRequested();
                 Input.Press(s.Text!);
@@ -177,7 +196,7 @@ sealed class Desktop(Dispatcher ui, Overlay overlay, Func<string, CancellationTo
                 var before = Native.GetForegroundWindow();
                 var title = Native.Title(before);
                 bool place = Apps.IsPlace(s.Text!);
-                if (await Apps.OpenAsync(s.Text!) is var there && there != IntPtr.Zero)
+                if (await Apps.OpenAsync(s.Text!, s.With) is var there && there != IntPtr.Zero)
                 {
                     await BringAsync(there);
                     if (Native.ProcessId(Native.GetForegroundWindow()) != Native.ProcessId(there)) throw new StepFailed($"{s.Text} is open, but Windows didn't let me bring it to the front. Click it once, then ask again.");

@@ -26,7 +26,13 @@ sealed class Bar : Window
     readonly TextBlock cost = new() { Foreground = Quiet, FontSize = 12, Margin = new(0, 6, 0, 0), Visibility = Visibility.Collapsed };
     readonly StackPanel choices = new() { Orientation = Orientation.Horizontal, Margin = new(0, 12, 0, 2), Visibility = Visibility.Collapsed };
     readonly Border below;
-    TaskCompletionSource<bool>? question;
+    TaskCompletionSource<string?>? question;
+    (string Label, string Value)[] answers = [];
+    readonly SemaphoreSlim one = new(1, 1);
+    /// What they often ask for, to press instead of saying it.
+    readonly WrapPanel often = new() { Margin = new(0, 10, 0, 0), Visibility = Visibility.Collapsed };
+    /// A question was put, with its words.
+    public event Action<string>? Questioned;
     IntPtr handle, previous;
 
     public event Action<string>? Asked;
@@ -110,7 +116,7 @@ sealed class Bar : Window
         below = new Border
         {
             Visibility = Visibility.Collapsed, BorderBrush = Edge, BorderThickness = new(0, 1, 0, 0), Margin = new(0, 8, 0, 0), Padding = new(2, 10, 2, 4),
-            Child = new StackPanel { Children = { words, new ScrollViewer { MaxHeight = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = message }, level, choices, cost } },
+            Child = new StackPanel { Children = { words, new ScrollViewer { MaxHeight = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = message }, level, choices, often, cost } },
         };
         (line, run) = Look.Runner(520);
         line.Margin = new(2, 6, 2, 0);
@@ -181,12 +187,26 @@ sealed class Bar : Window
     }
 
     /// After a short press of the talk key: shows the bar, or takes it away.
-    public void Peek(string text)
+    public void Peek(string text, IReadOnlyList<string>? requests = null)
     {
-        if (IsVisible) { away.Stop(); if (IsActive) GiveBack(); Hide(); return; }
+        // While a question waits, it must stay in sight.
+        if (IsVisible && question is null) { away.Stop(); if (IsActive) GiveBack(); Hide(); return; }
         Open(false);
         if (text.Length > 0) Say(text);
-        Leave(6);
+        Offer(requests ?? []);
+        Leave(requests is { Count: > 0 } ? 10 : 6);
+    }
+
+    void Offer(IReadOnlyList<string> requests)
+    {
+        often.Children.Clear();
+        foreach (var r in requests)
+        {
+            var b = Look.Button(r.Length > 46 ? r[..44] + "…" : char.ToUpper(r[0]) + r[1..], Raised, () => { Offer([]); Asked?.Invoke(r); }, 13, r);
+            b.Margin = new(0, 0, 6, 6);
+            often.Children.Add(b);
+        }
+        often.Visibility = requests.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void Toggle()
@@ -210,7 +230,7 @@ sealed class Bar : Window
     }
     /// What they said, as it is recognised and while it runs. Empty hides it.
     public void Words(string text) { words.Text = text; words.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
-    public void Finished(string text, bool good) { dot.Fill = good ? Green : Red; Look.Breathe(dot, false); run(false); stop.Visibility = Visibility.Collapsed; Say(text); Stay = false; Leave(Math.Clamp((good ? 3 : 5) + text.Length / 16.0, 4, 25)); }
+    public void Finished(string text, bool good, bool sure = true) { dot.Fill = !good ? Red : sure ? Green : Look.Amber; Look.Breathe(dot, false); run(false); stop.Visibility = Visibility.Collapsed; Say(text); Stay = false; Leave(Math.Clamp((good ? 3 : 5) + text.Length / 16.0, 4, 25)); }
     public void Cost(string text) { cost.Text = text; cost.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
 
     public static async Task DrawAsync(string folder)
@@ -244,6 +264,11 @@ sealed class Bar : Window
         bar.Words("Click send");
         _ = bar.AskAsync("Click “Send” in “Quarterly review - Message (HTML)”?", CancellationToken.None);
         await Save("3-question");
+        bar.Answer("no");
+        await Task.Delay(50);
+        bar.Words("Open Outlook and find the invoice from Nadia");
+        _ = bar.PickAsync("I'll do this:\n1. Open Outlook\n2. Find the invoice from Nadia\nPress the button, or hold Left Alt and say “okay”.", [("Okay, go on", "yes"), ("Don't", "no")], CancellationToken.None);
+        await Save("3-preview");
         bar.Close();
 
         // The task list in every state, without running anything.
@@ -266,10 +291,11 @@ sealed class Bar : Window
 
         using var watch = new InputWatch();
         var set = new SettingsWindow { Settings = new(), Watch = watch, SetKeys = (_, _) => null, Changed = () => { }, OpenModels = () => { }, OpenMemory = () => { }, OpenActivity = () => { }, ChatGptModels = () => Task.FromResult(new List<Codex.Model>()), SignIn = () => Task.CompletedTask };
-        var page = Look.Window("Settings", 640, 1000, new Border { Background = Look.Back, Child = set.Page() });
+        var all = new Border { Background = Look.Back, Child = set.Page() };
+        var page = Look.Window("Settings", 640, 900, new ScrollViewer { Content = all });
         page.ShowActivated = false;
         page.Show();
-        await Save("7-settings", (FrameworkElement)page.Content);
+        await Save("7-settings", all);
         page.Close();
 
         var hello = new Welcome { Settings = new(), GetModel = () => { }, UseChatGpt = () => { } };
@@ -287,14 +313,24 @@ sealed class Bar : Window
         await memory.LearnAsync("budgets are always in lakh", [], null, CancellationToken.None);
         memory.Names("Nadia, Priya, Rohit");
         memory.Opened("notes", "ONENOTE");
-        memory.Used("make a tracker for our vendors", false, "EXCEL", "Vendors.xlsx", "done");
+        foreach (var e in SelfTest.Samples().AsEnumerable().Reverse()) memory.Used(new(e.When, e.Request, e.Note, e.State switch { "Done" => "done", "Failed" => "failed", _ => "stopped" }, e.App, e.Kind == "financial_model" ? "Model.xlsx" : null, e.Title == "Export" ? ["Opened the report page.", "Tried to click: there is no button with that name."] : e.App == "OUTLOOK" ? ["Went to the open Outlook window."] : [], e.Spoken, e.Kind, e.Engine));
+        for (int i = 0; i < 4; i++) foreach (var ask in new[] { "Open Outlook", "Open my tracker", "Search YouTube for jazz piano" }) memory.Used(new(DateTime.Now.AddDays(-4 + i), ask, ask.Contains("tracker") ? "Opened Vendors.xlsx." : ask.Contains("YouTube") ? "Here are the results for “jazz piano” on YouTube." : "Went to the open Outlook window.", "done", ask.Contains("tracker") ? "EXCEL" : ask.Contains("YouTube") ? "msedge" : "OUTLOOK", null, [], false, "screen"));
+        var now = DateTime.Now;
+        memory.Used(new(now.AddMinutes(-9), "Open YouTube and play the guitar lesson for beginners", "I opened “Guitar lesson 1 for beginners” on YouTube.", "done", "msedge", null, ["Opened youtube.com.", "Clicked “Guitar lesson 1 for beginners”."], true, "screen"));
+        memory.Used(new(now.AddMinutes(-6), "Make a tracker for our vendors with contact and contract end", "The tracker is ready. Please check it before you use it.", "done", "EXCEL", "Vendors.xlsx", ["Built “Vendors”."], true, "table"));
+        memory.Used(new(now.AddMinutes(-3), "Click Export", "Clicked “Export”. But nothing on the screen changed, so I can't tell if it worked.", "unsure", "msedge", null, ["Clicked “Export”."], true, "screen"));
+        foreach (var ask in new[] { "What did I ask you first, and what did you do?" }) memory.Used(new(now.AddMinutes(-1), ask, $"At {now.AddMinutes(-9):H:mm} you asked: “Open YouTube and play the guitar lesson for beginners”. I opened youtube.com and clicked “Guitar lesson 1 for beginners”.", "done", "", null, [], true, "recall"));
+        var plans = new Plans(place + ".plans");
+        plans.Put(new Routine { Name = "Start my day", Steps = ["open Outlook", "open Teams", "open my tracker"], Uses = 6, Last = DateTime.Now });
+        plans.Put(new Timed { Text = "Call Priya", Next = DateTime.Today.AddDays(1).AddHours(16) });
+        plans.Put(new Timed { Text = "Open the tracker", Task = true, Next = DateTime.Today.AddDays(2).AddHours(9), Every = "days:1" });
         Settings.Forget = true;
         foreach (var (theme, _, _) in Look.Themes)
         {
             Look.Use(theme);
-            var activity = new ActivityWindow(memory, new Settings { Theme = theme }) { Sample = SelfTest.Samples() };
+            var activity = new ActivityWindow(memory, new Settings { Theme = theme }, plans, _ => { }) { Sample = SelfTest.Samples() };
             activity.Unfold(activity.Sample[1].When);
-            foreach (var tab in new[] { "done", "speed", "memory" })
+            foreach (var tab in new[] { "talk", "done", "speed", "plans", "memory" })
             {
                 var w = Look.Window("Activity", 880, tab == "speed" ? 1150 : 900, activity.Page(tab));
                 w.ShowActivated = false;
@@ -311,7 +347,7 @@ sealed class Bar : Window
             await Save($"9-{theme}-bar", (FrameworkElement)small.Content);
             small.Close();
         }
-        System.IO.File.Delete(place);
+        foreach (var f in System.IO.Directory.GetFiles(System.IO.Path.GetDirectoryName(place)!, "airhand-shot-memory*")) System.IO.File.Delete(f);
         Look.Use(null);
         ModelStore.OnlyOurs = true;
         var models = new ModelsWindow(new Settings(), () => { });
@@ -326,23 +362,55 @@ sealed class Bar : Window
     {
         if (question is not null) return;
         if (message.Text != text && IsVisible) Look.Animate(message, OpacityProperty, 0.35, 1, 160);
+        if (often.Children.Count > 0) Offer([]);
         message.Text = text;
         below.Visibility = Visibility.Visible;
     }
 
-    /// Shows a question. Only a click on Allow, or Stop, answers it.
-    public async Task<bool> AskAsync(string text, CancellationToken stop)
+    public bool Asking => question is not null;
+    internal string Shown => message.Text;
+
+    static readonly System.Text.RegularExpressions.Regex Yes = new(@"^\W*(?:(?:yes|yeah|yep|yup|ok|okay|sure|alright|all right|fine|please|great|perfect)[\s,.!]*)*(?:(?:allow|go ahead|go on|continue|carry on|proceed|do it|do that|send it|start|run it|sounds good|that'?s (?:fine|right|okay)|yes|yeah|yep|ok|okay|sure|haan|ha)(?: (?:it|that|them|please|now))?)[\s,.!]*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    static readonly System.Text.RegularExpressions.Regex No = new(@"^\W*(?:(?:no|nope|nah|please)[\s,.!]*)*(?:no|nope|nah|don'?t|do not|don'?t do (?:it|that)|stop|cancel|never ?mind|leave it|not now|keep (?:mine|it))(?: (?:it|that|please))?[\s,.!]*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// Which answer the words mean: 1 is yes, -1 is no, 0 is something else.
+    internal static int Meaning(string words) => Yes.IsMatch(words) ? 1 : No.IsMatch(words) ? -1 : 0;
+
+    /// Answers the open question by voice or typing. False if these words are no answer to it.
+    public bool Answer(string words)
     {
-        Open(false);
-        var q = question = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        message.Text = text;
-        below.Visibility = Visibility.Visible;
-        choices.Children.Add(Look.Button("Allow", Accent, () => q.TrySetResult(true)));
-        choices.Children.Add(Look.Button("Don't", Raised, () => q.TrySetResult(false)));
-        ((Button)choices.Children[0]).Margin = new(0);
-        choices.Visibility = Visibility.Visible;
-        using var r = stop.Register(() => q.TrySetCanceled(stop));
-        try { return await q.Task; }
-        finally { choices.Children.Clear(); choices.Visibility = Visibility.Collapsed; question = null; }
+        if (question is not { } q) return false;
+        var bare = new string(words.Where(c => char.IsLetterOrDigit(c) || c == ' ').ToArray()).Trim();
+        var named = answers.FirstOrDefault(a => new string(a.Label.Where(c => char.IsLetterOrDigit(c) || c == ' ').ToArray()).Equals(bare, StringComparison.OrdinalIgnoreCase));
+        var value = named.Label is not null ? named.Value : Meaning(words) switch { 1 => answers[0].Value, -1 => answers[^1].Value, _ => null };
+        if (value is null) return false;
+        q.TrySetResult(value);
+        return true;
     }
+
+    /// Shows a question with buttons. The first answer is the yes, the last one the no. Saying it works too. Several questions wait for each other.
+    public async Task<string?> PickAsync(string text, (string Label, string Value)[] options, CancellationToken stop)
+    {
+        await one.WaitAsync(stop);
+        try
+        {
+            Open(false);
+            Offer([]);
+            answers = options;
+            var q = question = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            message.Text = text;
+            below.Visibility = Visibility.Visible;
+            foreach (var (label, value) in options) choices.Children.Add(Look.Button(label, choices.Children.Count == 0 ? Accent : Raised, () => q.TrySetResult(value)));
+            ((Button)choices.Children[0]).Margin = new(0);
+            choices.Visibility = Visibility.Visible;
+            Questioned?.Invoke(text);
+            using var r = stop.Register(() => q.TrySetCanceled(stop));
+            try { return await q.Task; }
+            finally { choices.Children.Clear(); choices.Visibility = Visibility.Collapsed; question = null; words.Text = ""; words.Visibility = Visibility.Collapsed; }
+        }
+        finally { one.Release(); }
+    }
+
+    /// Nothing goes on without a yes.
+    public async Task<bool> AskAsync(string text, CancellationToken stop) => await PickAsync(text, [("Allow", "yes"), ("Don't", "no")], stop) == "yes";
 }

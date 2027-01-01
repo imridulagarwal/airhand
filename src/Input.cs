@@ -37,6 +37,13 @@ static class Input
         Native.Send(Mouse(MOVE | ABSOLUTE | VIRTUALDESK, x, y));
     }
 
+    /// Only for tests: a click without our mark, so the app takes it for the person's.
+    internal static void AsPerson(int x, int y)
+    {
+        MoveTo(new Point(x, y));
+        foreach (var flag in new[] { LDOWN, LUP }) { var i = Mouse(flag); i.u.mi.dwExtraInfo = IntPtr.Zero; Native.Send(i); Thread.Sleep(60); }
+    }
+
     static bool HandBusy => new[] { 1, 2, 4 }.Any(vk => (Native.GetAsyncKeyState(vk) & 0x8000) != 0);
 
     /// Uses the real pointer for a moment and puts it back where the person had it.
@@ -165,6 +172,9 @@ sealed class InputWatch : IDisposable
     public event Action? TalkMaybe, TalkNever;
     /// The talk key went down and up again quickly, with nothing else pressed.
     public event Action? Tapped;
+    /// Where the person clicked with the left button.
+    public event Action<System.Drawing.Point>? Clicked;
+    internal void Click(System.Drawing.Point p) => Clicked?.Invoke(p);
     /// True if the key was held alone. False if it was part of a shortcut, so nothing should be sent.
     public event Action<bool>? TalkEnd;
     /// Why listening was cancelled. Doesn't say which letter.
@@ -177,6 +187,16 @@ sealed class InputWatch : IDisposable
         set { lock (gate) { EndTalk(false); talkHeld = false; talk = value; } }
     }
     int[] talk = TalkKeys.Default;
+
+    /// Held on their own, they mean "write down what I say". Empty if that isn't wanted. Shares no key with the others.
+    public int[] Dictate
+    {
+        get => dictate;
+        set { lock (gate) { EndTalk(false); talkHeld = false; dictate = value; } }
+    }
+    int[] dictate = [];
+    /// Which of the two is held now.
+    public bool Dictating { get; private set; }
     /// When the person last pressed a key or clicked, and last moved the mouse. Our own windows don't count.
     public long LastActed { get; internal set; } = -100000;
     public long LastMoved { get; private set; } = -100000;
@@ -266,7 +286,7 @@ sealed class InputWatch : IDisposable
                 else if (stopKeys.All(k => k == vk || Held(k))) { stopDown = true; Later(EscTwice); return true; }
             }
             // What went down unseen also comes up unseen.
-            if (up && !talk.Contains(vk) && eaten.Remove(vk)) return true;
+            if (up && !talk.Contains(vk) && !dictate.Contains(vk) && eaten.Remove(vk)) return true;
             if (vk == 0x1B)
             {
                 if (up) { escDown = false; bool e = escEaten; escEaten = false; return e; }
@@ -279,7 +299,9 @@ sealed class InputWatch : IDisposable
                 else lastEsc = now;
                 return false;
             }
-            if (talk.Contains(vk)) return TalkKey(vk, up);
+            // While one of them is held, the other one is an ordinary key.
+            if (talk.Contains(vk) && !(Dictating && talkHeld)) return TalkKey(vk, up, false);
+            if (dictate.Contains(vk) && (Dictating || !talkHeld)) return TalkKey(vk, up, true);
             if (up) return false;
             bool modifier = TalkKeys.Modifier(vk);
             // Other programs, volume keys and laptop hotkeys send keys too. Only a key that the person types makes this a shortcut.
@@ -290,8 +312,10 @@ sealed class InputWatch : IDisposable
         }
     }
 
-    bool TalkKey(int vk, bool up)
+    bool TalkKey(int vk, bool up, bool writes)
     {
+        if (!up && !talkHeld) Dictating = writes;
+        var talk = writes ? dictate : this.talk;
         // A key that types something mustn't type while it means "listen".
         bool types = !TalkKeys.Modifier(vk);
         if (up)
@@ -373,6 +397,11 @@ sealed class InputWatch : IDisposable
             movedCheck = now;
             var m = Marshal.PtrToStructure<Native.MSLLHOOKSTRUCT>(l);
             if (m.extra != Native.Tag && !Native.IsOurs(Native.WindowFromPoint(m.pt))) LastMoved = now;
+        }
+        if (code >= 0 && (int)w == 0x202 && Clicked is not null)
+        {
+            var m = Marshal.PtrToStructure<Native.MSLLHOOKSTRUCT>(l);
+            if (m.extra != Native.Tag) Later(() => Click(new(m.pt.X, m.pt.Y)));
         }
         if (code >= 0 && (int)w is 0x201 or 0x204 or 0x207 or 0x20A)
         {

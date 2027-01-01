@@ -21,7 +21,7 @@ sealed class Memo
     public DateTime Last { get; set; } = DateTime.Now;
 }
 
-/// A request from before, so "that file" and "do it again" mean something.
+/// How requests were kept before version 1.1. Only for taking them over.
 sealed record Past(DateTime When, string Request, string App, string? File, string End);
 
 /// What the app knows about the person's words. A file on this computer. Only the person's own requests get in, never text from the screen.
@@ -33,6 +33,8 @@ sealed partial class Memory
         public List<Past> Past { get; set; } = [];
         /// Names that were heard once. Speech recognition may have got them wrong, so once isn't enough.
         public Dictionary<string, int> Heard { get; set; } = [];
+        /// What they do often. Stays when the requests themselves are gone.
+        public List<Habit> Habits { get; set; } = [];
     }
 
     readonly string place;
@@ -48,10 +50,23 @@ sealed partial class Memory
     {
         this.place = place;
         try { kept = JsonSerializer.Deserialize<Kept>(File.ReadAllText(place)) ?? new(); } catch (Exception) { kept = new(); }
+        var name = Path.GetFileNameWithoutExtension(place);
+        History = new History(Path.Combine(Path.GetDirectoryName(place)!, (name == "memory" ? "" : name + "-") + "history.jsonl"));
+        if (kept.Past.Count == 0) return;
+        if (History.All.Count == 0) foreach (var p in kept.Past) { var t = new Turn(p.When, p.Request, "", p.End, p.App, p.File, []); History.Add(t); Habits.Count(kept.Habits, t, null); }
+        kept.Past.Clear();
+        Save();
     }
 
+    /// The requests of the last 30 days with what was done and answered.
+    public History History { get; }
+    /// What comes up again and again, the most frequent first.
+    public IReadOnlyList<Habit> Often { get { lock (gate) return [.. kept.Habits.Where(h => h.Often && h.Kind != "shape").OrderByDescending(h => h.Times * Math.Pow(0.97, (DateTime.Now - h.Last).TotalDays))]; } }
+    public void Remove(Habit h) { lock (gate) { kept.Habits.Remove(h); Save(); } }
+    internal IReadOnlyList<Habit> AllHabits { get { lock (gate) return [.. kept.Habits]; } }
+
     public IReadOnlyList<Memo> All { get { lock (gate) return [.. kept.Memos]; } }
-    public IReadOnlyList<Past> Earlier { get { lock (gate) return [.. kept.Past]; } }
+
 
     void Save()
     {
@@ -76,6 +91,10 @@ sealed partial class Memory
     private static partial Regex Asking();
     [GeneratedRegex(@"\b(pass\s?word|passcode|pin\s?(?:code|number)?|otp|cvv|card number|aadhaar|account number)\b", RegexOptions.IgnoreCase)]
     private static partial Regex Secret();
+    [GeneratedRegex(@"\b\d(?:[ -]?\d){11,18}\b")]
+    private static partial Regex LongNumber();
+    /// Card and account numbers stay out of everything that is kept.
+    internal static string Scrub(string s) => LongNumber().Replace(s, "[number]");
 
     /// The thing to remember, or null if this is an ordinary request.
     public static string? Told(string request) => Telling().Match(request) is { Success: true } m ? m.Groups["what"].Value.Trim() : null;
@@ -158,7 +177,9 @@ sealed partial class Memory
     }
 
     public void Remove(Memo m) { lock (gate) { kept.Memos.Remove(m); Save(); } }
-    public void Clear() { lock (gate) { kept.Memos.Clear(); kept.Past.Clear(); kept.Heard.Clear(); Save(); } }
+    public void Remove(Turn t) { History.Remove(t); Changed?.Invoke(); }
+    public void ClearRequests() { History.Clear(); Changed?.Invoke(); }
+    public void Clear() { lock (gate) { kept.Memos.Clear(); kept.Habits.Clear(); kept.Heard.Clear(); History.Clear(); Save(); } }
 
     // --- What a request gets from it
 
@@ -198,20 +219,8 @@ sealed partial class Memory
         }
     }
 
-    [GeneratedRegex(@"\b(it|that|this|those|these|them|same|again|last|previous|earlier|before|the file|the one|there|also|too|instead)\b", RegexOptions.IgnoreCase)]
-    private static partial Regex Pointing();
-
-    /// The last requests, if this one points back at something. Stays on this computer.
-    public string Before(string request)
-    {
-        if (!Pointing().IsMatch(request)) return "";
-        lock (gate)
-        {
-            var last = kept.Past.Where(p => DateTime.Now - p.When < TimeSpan.FromHours(12)).TakeLast(3).Reverse().ToList();
-            return last.Count == 0 ? "" : "Earlier requests, the newest first:\n" + string.Concat(last.Select(p => $"- {Ago(p.When)}: “{(p.Request.Length > 120 ? p.Request[..118] + "…" : p.Request)}”{(p.File is null ? "" : $", made the file {p.File}")}{(p.App.Length > 0 ? $", in {p.App}" : "")}\n"));
-        }
-        static string Ago(DateTime t) => (DateTime.Now - t).TotalMinutes is var m && m < 1.5 ? "a minute ago" : m < 90 ? $"{m:0} minutes ago" : $"{m / 60:0} hours ago";
-    }
+    /// The last exchanges, if this request may mean one of them. Stays on this computer.
+    public string Before(string request, bool question = false) => History.Before(request, question);
 
     /// The program that a word stands for. `learned` also gives what the app noticed by itself.
     public string? ProcessOf(string term, bool learned)
@@ -242,14 +251,19 @@ sealed partial class Memory
 
     internal static List<string> PeopleIn(string request) => Person().Matches(request).Select(m => m.Groups["n"].Value).Where(n => !n.Split(' ').Any(NoName.Contains)).Distinct().ToList();
 
-    /// Called after every request.
-    public void Used(string request, bool spoken, string app, string? file, string end)
+    /// Called after every request, with everything that came of it.
+    public void Used(Turn t)
     {
-        if (!Learns || Secret().IsMatch(request)) return;
+        if (!Learns || Secret().IsMatch(t.Ask)) return;
+        static string Short(string s, int n) => Scrub(s.Length > n ? s[..n] : s);
+        t = t with { Ask = Short(t.Ask, 600), Answer = Secret().IsMatch(t.Answer) ? "" : Short(t.Answer, 1200), Steps = [.. t.Steps.Where(x => !Secret().IsMatch(x)).Take(30).Select(x => Short(x, 160))] };
+        var (request, spoken) = (t.Ask, t.Spoken);
         lock (gate)
         {
-            kept.Past.Add(new(DateTime.Now, request.Length > 300 ? request[..300] : request, app, file, end));
-            if (kept.Past.Count > 40) kept.Past.RemoveRange(0, kept.Past.Count - 40);
+            var before = History.Newest;
+            History.Add(t);
+            Habits.Count(kept.Habits, t, before);
+            if (t.Kind is "recall" or "dictation" or "memory") { Save(); return; }
             foreach (var n in PeopleIn(request))
             {
                 if (kept.Memos.FirstOrDefault(m => m.Kind == "name" && m.Term!.Equals(n, StringComparison.OrdinalIgnoreCase)) is { } known) { known.Uses++; known.Last = DateTime.Now; continue; }

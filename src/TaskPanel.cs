@@ -153,7 +153,7 @@ sealed class TaskPanel : Window
             title.Text = $"{job.Number}. {job.Title}";
             int place = jobs.All.Where(j => j.State == JobState.Waiting).ToList().IndexOf(job);
             note.Text = job.State == JobState.Waiting ? (place == 0 && jobs.Running is null ? "Starting…" : place == 0 ? "Next in line" : $"Number {place + 1} in line") : job.Question?.Text ?? (job.Note.Length > 170 ? job.Note[..168] + "…" : job.Note);
-            dot.Fill = job.State switch { JobState.Running => Look.Accent, JobState.Paused or JobState.Choice => Look.Amber, JobState.Done => Look.Green, JobState.Failed => Look.Red, _ => Look.Quiet };
+            dot.Fill = job.State switch { JobState.Running => Look.Accent, JobState.Paused or JobState.Choice => Look.Amber, JobState.Done => job.Sure ? Look.Green : Look.Amber, JobState.Failed => Look.Red, _ => Look.Quiet };
             Look.Breathe(dot, job.State is JobState.Running or JobState.Sorting or JobState.Choice);
             run(job.State is JobState.Running or JobState.Sorting);
             sooner.Visibility = job.State == JobState.Waiting && place > 0 ? Visibility.Visible : Visibility.Collapsed;

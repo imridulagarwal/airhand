@@ -99,6 +99,9 @@ sealed class Microphone : ISound
 
     public byte[] SoFar() { Collect(); lock (all) return all.ToArray(); }
 
+    /// The sound since the last time. It isn't kept any longer here.
+    public byte[] Take() { Collect(); lock (all) { var some = all.ToArray(); all.SetLength(0); return some; } }
+
     public void Dispose()
     {
         lock (all)

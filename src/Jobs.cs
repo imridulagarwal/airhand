@@ -8,10 +8,22 @@ enum JobState { Sorting, Choice, Waiting, Running, Paused, Done, Failed, Cancell
 sealed class Job(int number, string text, bool spoken, IntPtr window)
 {
     public int Number => number;
-    public string Text => text;
+    public string Text { get; } = text;
     public bool Spoken => spoken;
     /// What was in front when they asked. The task belongs there.
     public IntPtr Window => window;
+    /// The request with everything that it points back at written out. Usually the same.
+    public string Meant { get; set; } = text;
+    /// False if nobody can tell whether it worked. Then it doesn't count as done.
+    public bool Sure { get; set; } = true;
+    /// What was selected when they asked for another wording of it.
+    public string? Selection { get; set; }
+    /// Show each step and let the person do it.
+    public bool Guided { get; set; }
+    /// The other program that gave this task, or null.
+    public string? From { get; set; }
+    /// The requests of a routine.
+    public Routine? Routine { get; set; }
     public string Title { get; set; } = Brain.Tidy(text);
     public Plan? Plan { get; set; }
     /// "local", "chatgpt", "Claude" or another add-in.
@@ -170,6 +182,7 @@ sealed class Jobs
             try { note = await Run(j); state = JobState.Done; }
             catch (OperationCanceledException) when (j.Stop.IsCancellationRequested) { (state, note) = (JobState.Cancelled, "Stopped"); }
             catch (OperationCanceledException) { (state, note) = (JobState.Cancelled, "Okay, I didn't do that."); }
+
             catch (Exception e) { (state, note) = (JobState.Failed, e is StepFailed ? e.Message : "Something went wrong: " + e.Message); }
             Running = null;
             // It asked the person something instead of ending.

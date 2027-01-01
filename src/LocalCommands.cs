@@ -50,6 +50,9 @@ static partial class LocalCommands
         if (Regex.IsMatch(what, @"\b(and|then|to|in|with|for|from)\b", RegexOptions.IgnoreCase)) return null;
         if (what.ToLowerInvariant() is "downloads" or "documents" or "desktop" or "pictures" || await Apps.FindAsync(what) is not null)
             return new Step { Action = "open", Text = what, Effect = "none" };
+        // "Open my tracker" is a file. "Open the report" could also be a link on the page, so that one is looked for there.
+        if (Regex.IsMatch(what, @"^my\s|\s(?:file|sheet|workbook|deck|pdf)$", RegexOptions.IgnoreCase) && await Task.Run(() => Apps.Recent(what)) is not null)
+            return new Step { Action = "open", Text = what, Effect = "none" };
         return null;
     }
 }

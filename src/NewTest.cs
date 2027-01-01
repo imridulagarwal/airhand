@@ -40,20 +40,21 @@ static partial class SelfTest
             Check("Memory: keeps no passwords", !File.ReadAllText(place).Contains("hunter2"), no);
 
             Check("Memory: names in requests", string.Join(",", Memory.PeopleIn("Find Nadia's mails and tell Rohit Sen about Excel")) == "Nadia,Rohit Sen", string.Join(",", Memory.PeopleIn("Find Nadia's mails and tell Rohit Sen about Excel")));
-            m.Used("write a mail to Anita about the budget", true, "OUTLOOK", null, "done");
+            static Turn T(string ask, bool spoken, string app, string? file) => new(DateTime.Now, ask, "Done.", "done", app, file, [], spoken);
+            m.Used(T("write a mail to Anita about the budget", true, "OUTLOOK", null));
             bool once = m.Expect().Contains("Anita");
-            m.Used("make a tracker for vendors", false, "EXCEL", "Vendors.xlsx", "done");
-            m.Used("mail from Anita", true, "OUTLOOK", null, "done");
+            m.Used(T("make a tracker for vendors", false, "EXCEL", "Vendors.xlsx"));
+            m.Used(T("mail from Anita", true, "OUTLOOK", null));
             Check("Memory: a spoken name counts from the second time", !once && m.Expect().Contains("Anita"));
             Check("Memory: earlier requests only when they are meant", m.Before("add a column to that file").Contains("Vendors.xlsx") && m.Before("open Excel") == "", m.Before("do it again").ReplaceLineEndings(" "));
             m.Opened("notes", "ONENOTE");
             Check("Memory: learns which app a word opens", m.ProcessOf("notes", true) == "ONENOTE" && m.ProcessOf("notes", false) is null);
             m.Learns = false;
-            m.Used("mail from Kiran", false, "OUTLOOK", null, "done");
-            Check("Memory: learning can be off", !m.Expect().Contains("Kiran") && m.Earlier.All(p => !p.Request.Contains("Kiran")));
+            m.Used(T("mail from Kiran", false, "OUTLOOK", null));
+            Check("Memory: learning can be off", !m.Expect().Contains("Kiran") && m.History.All.All(p => !p.Ask.Contains("Kiran")));
 
             var again = new Memory(place);
-            Check("Memory: still there after a restart", again.All.Count == m.All.Count && again.Earlier.Count == 3, $"{again.All.Count} entries");
+            Check("Memory: still there after a restart", again.All.Count == m.All.Count && again.History.All.Count == 3, $"{again.All.Count} entries");
             var gone = again.Forget("lakh");
             Check("Memory: forgets", again.For("make a budget", "budget").Count == 0 && again.All.Count == m.All.Count - 1, gone);
             again.Clear();
@@ -62,7 +63,7 @@ static partial class SelfTest
             Check("Memory: a damaged file doesn't stop the app", new Memory(place).All.Count == 0);
         }
         catch (Exception e) { Check("Memory", false, e.ToString()); }
-        finally { File.Delete(place); }
+        finally { foreach (var f in Directory.GetFiles(Path.GetTempPath(), Path.GetFileNameWithoutExtension(place) + "*")) File.Delete(f); }
     }
 
     static async Task RulesAsync()

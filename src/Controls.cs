@@ -121,7 +121,9 @@ static class Controls
     public static (string Text, int Hidden) Brief(ControlMap map, Shot shot, string request, int most)
     {
         bool mayClose = AsksToClose(request);
-        var all = map.All.Where(c => mayClose || !Closes(c.Name)).OrderBy(c => c.Box.Y / 12).ThenBy(c => c.Box.X).ToList();
+        // The tabs of a browser are other pages. Nobody searches or plays anything there.
+        bool noTabs = Apps.IsBrowser(map.Window) && !System.Text.RegularExpressions.Regex.IsMatch(request, @"\b(tabs?|switch|go (?:back )?to)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var all = map.All.Where(c => (mayClose || !Closes(c.Name)) && !(noTabs && c.Role == "tab")).OrderBy(c => c.Box.Y / 12).ThenBy(c => c.Box.X).ToList();
         if (all.Count == 0) return ("", 0);
         var asked = Words(request);
         var wide = asked.Concat(Same.Where(g => g.Any(w => asked.Any(a => Alike(a, w)))).SelectMany(g => g)).Distinct().ToList();
@@ -152,6 +154,8 @@ static class Controls
         var b = new StringBuilder();
         foreach (var ch in s) b.Append(char.IsControl(ch) || ch == '"' ? ' ' : ch);
         var t = string.Join(' ', b.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        // Browsers add this to the names of their tabs. It says nothing about the page.
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"\s+[-–]\s+(?:High )?[Mm]emory usage\b.*$|\s+[-–]\s+(?:Audio playing|Audio muted|Inactive tab|Pinned)\b.*$", "");
         return t.Length > 60 ? t[..57] + "..." : t;
     }
 
@@ -203,7 +207,22 @@ static class Controls
         return await asked.Task;
     }
 
-    public sealed record Focus(string Role, string Name, bool Password);
+    public sealed record Focus(string Role, string Name, bool Password)
+    {
+        /// Keys would do something else here than write.
+        public bool CantType => Role is "button" or "link" or "tab" or "checkbox" or "radio" or "menu" or "slider";
+    }
+
+    /// What is written in the field that has the keys. Null if the app doesn't say.
+    public static async Task<string?> WrittenAsync()
+    {
+        var work = Task.Run(() =>
+        {
+            try { return AutomationElement.FocusedElement.TryGetCurrentPattern(ValuePattern.Pattern, out var p) ? ((ValuePattern)p).Current.Value : null; }
+            catch (Exception) { return null; }
+        });
+        return await Task.WhenAny(work, Task.Delay(500)) == work ? await work : null;
+    }
 
     /// What gets the keys now. Null if the app doesn't say.
     public static async Task<Focus?> FocusedAsync()

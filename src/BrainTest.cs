@@ -104,6 +104,7 @@ static partial class SelfTest
                     if (lastExcel != 0) { await ExcelLeavesAsync(); lastExcel = 0; }
                 }
             }
+            if (what == "recall") await RecallAsync(local, output);
             if (what == "screen") await ScreenAsync(local, brain);
             if (what == "leaves") await LeavesAsync(output);
             async Task EditAsync()

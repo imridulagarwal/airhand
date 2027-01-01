@@ -16,12 +16,12 @@ Work computer? Ask your IT team first. Airhand reads the screen, listens for key
 
 ## 1. Download
 
-Open the [latest release](https://github.com/imridulagarwal/airhand/releases/latest) and download **Airhand-Setup-1.0.0.exe** under *Assets*. Nothing else is needed.
+Open the [latest release](https://github.com/imridulagarwal/airhand/releases/latest) and download **Airhand-Setup-1.1.0.exe** under *Assets*. Nothing else is needed.
 
 To be sure that the file is the right one, compare its checksum with the one on the release page. In PowerShell:
 
 ```powershell
-Get-FileHash "$HOME\Downloads\Airhand-Setup-1.0.0.exe"
+Get-FileHash "$HOME\Downloads\Airhand-Setup-1.1.0.exe"
 ```
 
 ## 2. Install
@@ -67,20 +67,27 @@ Small commands, financial models and loan schedules work right away.
 | To | Do |
 |---|---|
 | Talk | Hold left Alt, speak, let go. Esc while you hold it cancels |
+| Dictate | Click into a text field, hold right Alt, speak, let go. "New line" and "comma" work |
 | See the bar | Tap left Alt |
+| Say yes to a question | Press the button, or hold left Alt and say "okay" |
 | Type | Ctrl+Shift+Space |
 | Pause and go on | The buttons on the bar, or say "pause" and "continue" |
 | Stop | Esc twice |
 | Settings, models, memory | The gear on the bar, or right-click the icon beside the clock |
 | Activity | The chart sign on the bar |
 
-Left Alt doesn't suit you? *Settings, Your keys, Record*, then press the key or keys that you like.
+Left Alt doesn't suit you? *Settings, Your keys, Record*, then press the key or keys that you like. If your keyboard needs right Alt for letters such as € or ₹, record another key for dictating or switch it off there.
 
 <img src="images/settings.png" width="460" alt="Settings with themes, keys, model and voice">
 
 ## 5. Good first settings
 
 - **Teach it names**, so that it hears them right: *Activity, Memory, Add as names to recognise*.
+- **Keep apps private:** *Settings, Private apps*. Write the name of your bank, for example.
+- **Make a routine:** say "When I say start my day, open Outlook, Teams and Excel".
+- **How often it asks:** *Settings, How I work*. It can show the steps before bigger tasks, before every task or never. Risky steps always wait for your okay.
+- **Hands-free:** *Settings, Voice, Listen for "Hey Airhand"*. The microphone is then always on.
+- **Claude Code or Codex:** *Settings, Claude, Codex and other AI tools*. Switch it on and run the line for your tool once in a terminal.
 - **Hindi:** *Settings, Voice, Hindi*.
 - **Claude add-in:** sign in to Claude's pane in Excel, Word or PowerPoint once. Then pick it when Airhand asks who should do a file.
 
@@ -111,12 +118,12 @@ Then run the setup.
 
 ## Update
 
-Download the new setup and run it. It keeps everything.
+Airhand tells you when there is a newer version. Download the new setup and run it. It keeps everything.
 
 ## Remove
 
 *Windows Settings, Apps, Installed apps, Airhand, Uninstall*. Three folders stay, so that you can come back. Delete them if you don't want that:
 
-- `%APPDATA%\Airhand`: settings and memory
-- `%LOCALAPPDATA%\Airhand`: history
+- `%APPDATA%\Airhand`: settings
+- `%LOCALAPPDATA%\Airhand`: history, memory, routines
 - `Airhand models` in your user folder: downloaded models, several GB

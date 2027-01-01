@@ -9,7 +9,7 @@ sealed record Target(string Process, string Title, string? Control, Controls.Foc
 /// isn't trusted to be right, so names, keys and apps are checked too.
 static partial class Safety
 {
-    [GeneratedRegex(@"\b(send|reply all|post|publish|tweet|share|invite|submit|sign|approve|confirm|accept|agree|buy|pay|purchase|order|checkout|check out|subscribe|transfer|donate|book now|delete|remove|erase|discard|empty|format|reset|uninstall|unsubscribe|revoke|log ?out|sign ?out|shut ?down|restart|don['’]t save)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(send|reply all|post|publish|tweet|share|invite|submit|sign|approve|confirm|accept|agree|buy|pay|purchase|order|checkout|check out|subscribe|transfer|donate|book now|delete|remove|erase|discard|empty|format|reset|uninstall|unsubscribe|revoke|log ?out|sign ?out|shut ?down|restart|don['’]t save|senden|löschen|kaufen|bezahlen|enviar|eliminar|borrar|comprar|pagar|envoyer|supprimer|acheter|payer|invia|elimina|acquista|excluir)\b|भेज|हटा|मिटा|खरीद|भुगतान", RegexOptions.IgnoreCase)]
     private static partial Regex Risky();
 
     static readonly HashSet<string> Terminals = new(StringComparer.OrdinalIgnoreCase)
@@ -43,7 +43,7 @@ static partial class Safety
 
         if (s.Action == "key")
         {
-            var keys = s.Text!.ToLowerInvariant().Replace(" ", "");
+            var keys = Plain(s.Text!);
             bool typing = t.Focus?.Role is "field" or "document" or "combo";
             if (keys is "win+r" or "win+x") return $"{what}? This opens a place to run commands.";
             if (keys is "alt+f4" or "shift+delete" or "ctrl+enter" or "alt+s" or "ctrl+w" or "ctrl+f4") return $"{what}{where}?";
@@ -57,6 +57,15 @@ static partial class Safety
             if (s.Text!.Contains('\n') && Chats.Contains(t.Process) && !t.Process.Equals("OUTLOOK", StringComparison.OrdinalIgnoreCase)) return $"{what}{where}? The line breaks may send it.";
         }
         return null;
+    }
+
+    /// One spelling for each shortcut, so "control+return" and "ctrl+enter" are the same to the rules here.
+    internal static string Plain(string keys)
+    {
+        string[] order = ["ctrl", "alt", "shift", "win"];
+        var parts = keys.ToLowerInvariant().Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(k => k switch { "control" or "ctl" => "ctrl", "windows" or "super" or "meta" or "cmd" => "win", "option" or "menu" => "alt", "return" => "enter", "del" => "delete", _ => k }).Distinct();
+        return string.Join("+", parts.OrderBy(k => Array.IndexOf(order, k) is var i && i < 0 ? 9 : i));
     }
 
     static bool OpensTerminal(string name) =>

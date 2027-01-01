@@ -15,6 +15,8 @@ sealed record Step
     [JsonPropertyName("text")] public string? Text { get; init; }
     [JsonPropertyName("amount")] public int? Amount { get; init; }
     [JsonPropertyName("effect")] public string? Effect { get; init; }
+    /// The browser for an address, if the person named one. Only our own code sets it.
+    [JsonIgnore] public string? With { get; init; }
 
     public bool Draws => Action is "circle" or "box" or "arrow" or "label" or "clear";
 }

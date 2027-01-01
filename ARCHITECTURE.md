@@ -1,6 +1,6 @@
 # Airhand: research and architecture
 
-Version 1.0.0, 31 December 2026. These are the notes from building it: what was found, what was decided and what was measured, all on one laptop. Until 0.2.1 the app had another name. How to use it: [README.md](README.md).
+Version 1.1.0, 1 January 2027. These are the notes from building it: what was found, what was decided and what was measured, all on one laptop. Until 0.2.1 the app had another name. How to use it: [README.md](README.md).
 
 **Decisions**
 
@@ -274,6 +274,48 @@ Not tested: the speech hint with a real voice (test recordings had the names rig
 | The setup holds llama.cpp too. The model is downloaded by the app, after the person agrees, and checked | `Airhand.iss`, `Welcome.cs`, `ModelsWindow.GetFirstAsync` |
 | Without any model it still starts, does what needs none, and asks for the rest | `App.Greet`, `App.SortAsync` |
 | The 4B with its picture part takes about 7 GB of memory while it is loaded [Measured] | `Local.cs` |
+
+## 13. Version 1.1.0: it remembers, and it says when it isn't sure
+
+**What went wrong before.** Asked "what did I tell you at the start, and what did you do?", 1.0.0 answered that it could only see the screen. Three causes: the model got earlier requests only when a word like "that" pointed to them, the memory kept the request but neither the steps nor the answer, and every question was treated as one about the screen.
+
+| Now | Where |
+|---|---|
+| Each request is kept for 30 days with its answer, steps, file and end | `History.cs`, `history.jsonl` |
+| Questions about the past never look at the screen. Most are answered from the record by code, in a few milliseconds. The rest go to the model with the fitting lines of the record | `History.Asks`, `Pick`, `Tell`, `Brain.RecallAsync` |
+| "Why did you click X?" is answered by checking whether X had anything to do with the request. The model made up reasons | `History.Reason` |
+| "Do it again" repeats, "no, the other one" is first written out as a whole request | `History.Again`, `Brain.ResolveAsync` |
+| What comes up three times on two days is a habit | `Habits` |
+| A search on a known site goes by its address, then the link whose name fits best | `Web.cs` |
+| No typing after a click on a tab, button or link. A click that changed nothing is "not sure" | `Brain.Sensible`, `Brain.DoAsync` |
+
+| New | How |
+|---|---|
+| Dictation (`Writing.cs`) | The same recogniser. Fillers and doubled words are taken out by code, so the meaning can't change |
+| Other wording for selected text | UI Automation gives the selection, or Ctrl+C with the clipboard put back. Changed numbers are pointed out |
+| Routines, reminders (`Routines.cs`) | Read by rules, not by the model, so a time is never guessed |
+| Preview and show-me (`More.cs`, `Coach.cs`) | The steps come from splitting the sentence. Show-me watches for the click, the keys or the text |
+| Private apps (`Private.cs`) | Checked before every look and every step, and painted black in pictures |
+| Wake phrase (`Wake.cs`) | Windows' recogniser with a list of phrases instead of dictation, so other words never become text. The rest is checked by Whisper from the last 8 seconds in memory |
+| Tasks from other tools (`Remote.cs`) | MCP over stdin, passed on through a named pipe that only the same Windows user can open. Each task needs an okay |
+
+| Tested on 1 January 2027 | Result |
+|---|---|
+| Rules, history, habits, routines, times, dictation, MCP through a second process, without AI | 353 of 353 |
+| The conversation that failed in 1.0.0, a day's history, rewording, with the 4B | 16 of 16. From the record under 0.1 s, with the model 2 to 15 s |
+| Practice window with real mouse and keyboard | 25 of 25 |
+| "Open YouTube in a browser and play the … video", in Edge | 4.5 s, no model. 1.0.0 clicked a browser tab and never got there |
+| Preview with a spoken okay, dictation, rewording in place, routine, reminder, show-me, private app, on the real desktop | Each worked once |
+| Wake phrase, 13 recordings of computer voices | 6 of 6 heard, 0 of 7 false |
+| Waiting for the wake phrase with the real microphone | 0.33% of the processor |
+| Update from 1.0.0 | Settings, notes and earlier requests kept |
+| Requests sorted right, screen steps, sheet changes, as before | 28 of 28, 12 of 12, 3 of 3 |
+
+A small model turned "we can't meet" into "is it possible to meet". Rewording now checks that a "not" survives, tries once more, and then points it out.
+
+A model always picks something from the list. Asked for "Count up" in a window without it, it chose "New Tab" and the app said that it had worked. Now the name in the request is compared with the name of the control, and if they share no word, it asks first (`Brain.Named`, `Brain.Fits`).
+
+Not tested: the wake phrase and dictation with many live voices, MCP from inside Claude Code or Codex, other browsers than Edge.
 
 ## Sources
 

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text.RegularExpressions;
 
 namespace Airhand;
 
@@ -58,6 +59,9 @@ static class Apps
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EnumWindows(EachWindow f, IntPtr l);
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int value, int size);
 
+    /// Windows keeps some windows that nobody can see.
+    public static bool Hidden(IntPtr h) => DwmGetWindowAttribute(h, 14, out var cloaked, 4) == 0 && cloaked != 0;
+
     /// The windows that a person sees in the taskbar, the front one first.
     public static List<(IntPtr Window, string Process, string Title)> Open()
     {
@@ -65,7 +69,7 @@ static class Apps
         EnumWindows((h, _) =>
         {
             if (Native.IsWindowVisible(h) && !Native.IsOurs(h) && (Native.GetWindowLong(h, Native.GWL_EXSTYLE) & Native.WS_EX_TOOLWINDOW) == 0
-                && Native.Title(h) is { Length: > 0 } title && (DwmGetWindowAttribute(h, 14, out var cloaked, 4) != 0 || cloaked == 0)
+                && Native.Title(h) is { Length: > 0 } title && !Hidden(h)
                 && Native.ProcessName(h) is { Length: > 0 } process && title != "Program Manager") all.Add((h, process, title));
             return true;
         }, IntPtr.Zero);
@@ -120,10 +124,16 @@ static class Apps
     public static bool IsPlace(string what) => what.Contains("://") || Folders.ContainsKey(what.Trim().Replace(" folder", "", StringComparison.OrdinalIgnoreCase)) || Path.IsPathFullyQualified(what) || what.Contains('.') && !what.Contains(' ');
 
     /// Starts it. If a window of that app is open already, nothing starts and that window is returned.
-    public static async Task<IntPtr> OpenAsync(string what)
+    public static async Task<IntPtr> OpenAsync(string what, string? browser = null)
     {
         what = what.Trim().Trim('"');
-        if (!IsPlace(what) && Running(what) is var open && open != IntPtr.Zero) return open;
+        if (browser is not null && Uri.TryCreate(what, UriKind.Absolute, out var page) && page.Scheme is "https")
+        {
+            // If that browser isn't there, the usual one does it.
+            try { Start(browser switch { "edge" => "msedge.exe", "firefox" => "firefox.exe", _ => "chrome.exe" }, page.AbsoluteUri); return IntPtr.Zero; } catch (StepFailed) { }
+        }
+        if (Private.Which(what, what) is { } no) throw new StepFailed($"“{no}” is on your list of private apps, so I don't open it.");
+        if (!IsPlace(what) && Running(what) is var open && open != IntPtr.Zero) { Private.Check(open); return open; }
         await StartAsync(what);
         return IntPtr.Zero;
     }
@@ -140,8 +150,31 @@ static class Apps
             return;
         }
         if (await FindAsync(what) is { } id) { Start("explorer.exe", "shell:AppsFolder\\" + id); return; }
+        // A file that they had open lately. Programs and scripts are never among these.
+        if (Recent(what) is { } file) { Start(file); return; }
         if (what.Contains('.') && !what.Contains(' ') && Uri.TryCreate("https://" + what, UriKind.Absolute, out url)) { Start(url.AbsoluteUri); return; }
         throw new StepFailed($"I couldn't find an app called “{what}”.");
+    }
+
+    static readonly HashSet<string> Papers = new(StringComparer.OrdinalIgnoreCase) { ".xlsx", ".xls", ".xlsb", ".csv", ".docx", ".doc", ".pptx", ".ppt", ".pdf", ".txt", ".one" };
+
+    /// "My tracker" is the newest file with that word in its name, from what Windows lists as used lately.
+    public static string? Recent(string name, string? folder = null)
+    {
+        name = Regex.Replace(name.Trim(), @"^(?:the|my|our|a)\s+|\s+(?:file|sheet|workbook|document|deck|pdf)$", "", RegexOptions.IgnoreCase);
+        static List<string> Words(string s) => Regex.Matches(s.ToLowerInvariant(), @"[\p{L}\p{N}]{2,}").Select(m => m.Value).ToList();
+        var want = Words(name);
+        if (want.Count == 0) return null;
+        try
+        {
+            var all = new DirectoryInfo(folder ?? Environment.GetFolderPath(Environment.SpecialFolder.Recent)).EnumerateFiles("*.lnk").Where(f => Papers.Contains(Path.GetExtension(Path.GetFileNameWithoutExtension(f.Name))))
+                .Where(f => Words(Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(f.Name))) is var has && want.All(w => has.Any(h => h == w || w.Length > 3 && h.StartsWith(w)))).OrderByDescending(f => f.LastWriteTime).Take(8).ToList();
+            if (all.Count == 0) return null;
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+            foreach (var f in all) if ((string)shell.CreateShortcut(f.FullName).TargetPath is { Length: > 0 } to && Papers.Contains(Path.GetExtension(to)) && File.Exists(to)) return to;
+        }
+        catch (Exception) { /* Then there is no such file. */ }
+        return null;
     }
 
     static void Start(string file, string? argument = null)

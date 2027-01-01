@@ -16,10 +16,10 @@ sealed record Entry(DateTime When, string Request, string Title, string Kind, st
 
 sealed record ModelLine(string Name, int Tasks, int Done, int Answers, double PerAnswer, double ReadSpeed, double WriteSpeed, long Tokens, double Seconds);
 sealed record ToolLine(string Name, int Times, int Failed, double Average, double Seconds);
-sealed record DayLine(DateTime Day, int Done, int Failed, int Stopped);
+sealed record DayLine(DateTime Day, int Done, int Failed, int Stopped, int Unsure = 0);
 
 /// The numbers of the performance page.
-sealed record Figures(int Tasks, int Done, int Failed, double Median, Dictionary<string, double> Time, List<ModelLine> Models, List<ToolLine> Tools, List<DayLine> Days)
+sealed record Figures(int Tasks, int Done, int Failed, double Median, Dictionary<string, double> Time, List<ModelLine> Models, List<ToolLine> Tools, List<DayLine> Days, int Unsure = 0)
 {
     public static Figures Of(IReadOnlyList<Entry> all)
     {
@@ -35,11 +35,11 @@ sealed record Figures(int Tasks, int Done, int Failed, double Median, Dictionary
                 read > 0 ? answers.Where(p => p.ReadSeconds > 0).Sum(p => p.Read) / read : 0, wrote > 0 ? answers.Where(p => p.WroteSeconds > 0).Sum(p => p.Wrote) / wrote : 0, answers.Sum(p => (long)p.Read + p.Wrote), g.Sum(x => x.Part.Seconds));
         }).OrderByDescending(m => m.Seconds).ToList();
         var tools = parts.Where(p => p.Kind == "tool").GroupBy(p => p.Name).Select(g => new ToolLine(g.Key, g.Count(), g.Count(p => p.Failed), g.Average(p => p.Seconds), g.Sum(p => p.Seconds))).OrderByDescending(t => t.Seconds).ToList();
-        var days = all.GroupBy(e => e.When.Date).OrderBy(g => g.Key).Select(g => new DayLine(g.Key, g.Count(e => e.State == "Done"), g.Count(e => e.State == "Failed"), g.Count(e => e.State == "Cancelled"))).ToList();
+        var days = all.GroupBy(e => e.When.Date).OrderBy(g => g.Key).Select(g => new DayLine(g.Key, g.Count(e => e.State == "Done"), g.Count(e => e.State == "Failed"), g.Count(e => e.State == "Cancelled"), g.Count(e => e.State == "Unsure"))).ToList();
         // A day without requests is a gap in the chart, not left out. Two weeks fit.
         if (days.Count > 0) days = Enumerable.Range(0, Math.Min(14, (days[^1].Day - days[0].Day).Days + 1)).Select(i => days[^1].Day.AddDays(-i)).Reverse().Select(d => days.FirstOrDefault(x => x.Day == d) ?? new(d, 0, 0, 0)).ToList();
         return new(all.Count, all.Count(e => e.State == "Done"), all.Count(e => e.State == "Failed"), seconds.Count == 0 ? 0 : seconds[seconds.Count / 2],
-            new[] { "speech", "model", "tool", "wait" }.ToDictionary(k => k, k => parts.Where(p => p.Kind == k).Sum(p => p.Seconds)), models, tools, days);
+            new[] { "speech", "model", "tool", "wait" }.ToDictionary(k => k, k => parts.Where(p => p.Kind == k).Sum(p => p.Seconds)), models, tools, days, all.Count(e => e.State == "Unsure"));
     }
 }
 

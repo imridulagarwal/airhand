@@ -1,5 +1,5 @@
 ; Builds one setup file for the current user. It never asks for admin rights.
-#define Version "1.0.0"
+#define Version "1.1.0"
 #define Name "Airhand"
 
 [Setup]
